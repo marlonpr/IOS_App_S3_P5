@@ -21,6 +21,7 @@
 #include "esp_err.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_psram.h"
 #include "esp_rom_gpio.h"
 #include "esp_rom_sys.h"
 #include "esp_timer.h"
@@ -1987,11 +1988,14 @@ bool hub75::Icnd2153Dma::init()
         return false;
     }
 
-    const size_t psram_total =
-        heap_caps_get_total_size(MALLOC_CAP_SPIRAM);
+    /* The chip size, not the PSRAM heap: with XIP from PSRAM
+     * (CONFIG_SPIRAM_XIP_FROM_PSRAM) code and read-only data take about
+     * 1 MB of an 8 MB part. */
+    const size_t psram_size = esp_psram_get_size();
 
-    if (psram_total < 7U * 1024U * 1024U) {
-        ESP_LOGE(TAG, "approximately 8 MB octal PSRAM is required");
+    if (psram_size < 7U * 1024U * 1024U) {
+        ESP_LOGE(TAG, "approximately 8 MB octal PSRAM is required (found %u KB)",
+                 static_cast<unsigned>(psram_size / 1024U));
         return false;
     }
 

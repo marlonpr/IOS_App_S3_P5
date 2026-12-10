@@ -12,9 +12,10 @@ set(HUB75_REQUIRES
 if(IDF_TARGET STREQUAL "esp32p4" OR IDF_TARGET STREQUAL "esp32c6")
     list(APPEND HUB75_REQUIRES esp_mm)
 endif()
-# ESP32-S3 ICND2153 backend: esp_cache_msync() for its PSRAM rings (ESP-IDF 5.x+)
+# ESP32-S3 ICND2153 backend (ESP-IDF 5.x+): esp_cache_msync() for its PSRAM
+# rings (esp_mm) and the PSRAM chip size (esp_psram)
 if(IDF_TARGET STREQUAL "esp32s3" AND IDF_VERSION_MAJOR GREATER_EQUAL 5)
-    list(APPEND HUB75_REQUIRES esp_mm)
+    list(APPEND HUB75_REQUIRES esp_mm esp_psram)
 endif()
 # ESP-IDF 6.0+ split drivers into separate components
 if(IDF_VERSION_MAJOR GREATER_EQUAL 6)
