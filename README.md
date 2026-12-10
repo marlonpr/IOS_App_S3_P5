@@ -53,7 +53,7 @@ On both ETH options B2, A, B, C, LAT, OE and CLK are GPIO 38, 1, 2, 15, 16, 21 a
 The ICND2153 panels need PSRAM, and the ETH board's ESP32-S3R8 uses GPIO 33-37 for its octal PSRAM, so they need the rewired board:
 
 - Move the five HUB75 wires, and remove the old ones from header GPIO 33-37: those pins are the PSRAM bus.
-- Move the DOWN button from GPIO42 to GPIO0 with its pull-up (the button inputs have the internal pull-up off). BOOT then also works as DOWN, and holding DOWN while the board powers up or resets starts download mode instead of the clock.
+- Move the DOWN button from GPIO42 to GPIO0 with its external pull-up (the button inputs turn on the internal one as well). BOOT then also works as DOWN, and holding DOWN while the board powers up or resets starts download mode instead of the clock.
 - Set the console to USB Serial/JTAG (Component config > ESP-STDIO). GPIO 43/44 are UART0; logs and flashing go through the USB-C port.
 
 `sdkconfig.defaults.eth_icnd2153` holds that build's settings. It builds next to the FM6126A one:
@@ -62,3 +62,5 @@ The ICND2153 panels need PSRAM, and the ETH board's ESP32-S3R8 uses GPIO 33-37 f
 idf.py -B build_eth_icnd -D SDKCONFIG=build_eth_icnd/sdkconfig -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.eth_icnd2153" build
 idf.py -B build_eth_icnd -p PORT flash monitor
 ```
+
+The settings include XIP from PSRAM, which firmware updates were tested with. With the ICND2153 panel, the panel stays blank during a firmware update until the clock restarts into the new version; `components/hub75/ICND2153.md` explains why.

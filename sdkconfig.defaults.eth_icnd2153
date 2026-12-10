@@ -11,6 +11,11 @@ CONFIG_SPIRAM=y
 CONFIG_SPIRAM_MODE_OCT=y
 CONFIG_SPIRAM_SPEED_80M=y
 
+# XIP from PSRAM: code and read-only data run from PSRAM, so the clock keeps
+# running while the flash is written (OTA, settings). The panel stream still
+# pauses; see components/hub75/ICND2153.md, "Flash writes and OTA updates".
+CONFIG_SPIRAM_XIP_FROM_PSRAM=y
+
 # GPIO 43/44 (UART0) carry G1/R1: console on the USB-C port
 CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
 
