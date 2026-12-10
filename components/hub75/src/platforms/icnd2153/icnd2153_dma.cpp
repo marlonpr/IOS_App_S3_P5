@@ -22,12 +22,14 @@
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_psram.h"
+#include "hub75_icnd2153.h"
 #include "esp_rom_gpio.h"
 #include "esp_rom_sys.h"
 #include "esp_timer.h"
 
 #include "esp_private/gdma.h"        /* AHB-DMA channel driver              */
 #include "esp_private/periph_ctrl.h" /* periph_module_enable (verified v6)  */
+#include "soc/gdma_struct.h"         /* GDMA current-descriptor register    */
 #include "soc/gpio_sig_map.h"        /* LCD_DATA_OUT0_IDX..15, LCD_PCLK_IDX */
 #include "soc/lcd_cam_struct.h"      /* LCD_CAM register file (verified v6) */
 #include "soc/periph_defs.h"         /* PERIPH_LCD_CAM_MODULE               */
@@ -672,6 +674,7 @@ static uint32_t s_present_sync_bytes = 0;
 static uint32_t s_present_work_us = 0;
 
 static gdma_channel_handle_t s_dma_chan = nullptr;
+static int s_gdma_chan_id = 0; /* channel number, for its registers */
 static bool s_transport_active = false;
 static SemaphoreHandle_t s_flip_done = nullptr;
 
@@ -1208,6 +1211,9 @@ static void initialize_gdma()
      * expressed by which handle pointers you pass. TX only, so RX = NULL. */
     gdma_channel_alloc_config_t alloc_cfg = {};
     ESP_ERROR_CHECK(gdma_new_ahb_channel(&alloc_cfg, &s_dma_chan, nullptr));
+    int gdma_group_id = 0;
+    ESP_ERROR_CHECK(gdma_get_group_channel_id(s_dma_chan, &gdma_group_id,
+                                              &s_gdma_chan_id));
 
     ESP_ERROR_CHECK(gdma_connect(
         s_dma_chan, GDMA_MAKE_TRIGGER(GDMA_TRIG_PERIPH_LCD, 0)));
@@ -1420,11 +1426,62 @@ static bool transport_start_nonfatal()
     return false;
 }
 
+/* Stream down: started by the app, but stopped and blank, after a stall or
+ * while held by hub75_icnd2153_hold(). Flash writes block the DMA's PSRAM
+ * reads (with XIP from PSRAM too), and a long run of them (an OTA update)
+ * defeats every restart, so the board never reboots for this: frames keep
+ * going into the rings, and presents retry a restart every RESTART_RETRY_US
+ * until the stream runs again. */
+static bool s_transport_down = false;
+static bool s_output_held = false;
+static int64_t s_down_since_us = 0;
+static int64_t s_next_restart_us = 0;
+static uint32_t s_restart_attempts = 0;
+static constexpr int64_t RESTART_RETRY_US = 250000;
+
+static void transport_go_down()
+{
+    transport_stop();
+    if (!s_transport_down) {
+        s_transport_down = true;
+        s_down_since_us = esp_timer_get_time();
+        s_restart_attempts = 0;
+    }
+    s_next_restart_us = esp_timer_get_time() + RESTART_RETRY_US;
+}
+
+/* One restart on the front ring, with the protocol reset a start retry
+ * uses. Leaves the stream down and blank if it does not come up. */
+static bool transport_try_restart()
+{
+    s_restart_attempts++;
+    hx_clear_chain_bitbang();
+    icnd_start_memory_protocol_bitbang();
+    if (transport_try_start()) {
+        ESP_LOGW(TAG, "panel stream restarted after %lld ms (%lu attempts)",
+                 static_cast<long long>(
+                     (esp_timer_get_time() - s_down_since_us) / 1000),
+                 static_cast<unsigned long>(s_restart_attempts));
+        s_transport_down = false;
+        return true;
+    }
+    transport_stop();
+    s_next_restart_us = esp_timer_get_time() + RESTART_RETRY_US;
+    return false;
+}
+
 static void transport_start()
 {
+    s_transport_down = false;
+    if (s_output_held) {
+        transport_go_down();
+        ESP_LOGI(TAG, "panel stream held: it starts on release");
+        return;
+    }
     if (!transport_start_nonfatal()) {
-        ESP_LOGE(TAG, "transport failed to start after 10 attempts");
-        abort();
+        ESP_LOGE(TAG, "transport failed to start after 10 attempts; "
+                      "retrying in the background");
+        transport_go_down();
     }
 }
 
@@ -1444,14 +1501,68 @@ static uint8_t back_ring()
     return s_front ^ 1U;
 }
 
+/* A flip normally completes within two uploads (about 25 ms). */
+static constexpr uint32_t FLIP_TIMEOUT_MS = 100;
+/* How much longer a late flip may still finish before the stream counts as
+ * stalled. A held-off EOF interrupt is told apart by asking the GDMA, so the
+ * grace only covers a stream that is late to switch. A stalled stream leaves
+ * the panel frozen on one scan line, so it is stopped (blank) soon. */
+static constexpr uint32_t FLIP_GRACE_MS = 100;
+
+/* Which ring a descriptor address belongs to: 0, 1, or -1 for neither. */
+static int ring_of_desc(uint32_t addr)
+{
+    for (int ring = 0; ring < 2; ring++) {
+        const uint32_t first = reinterpret_cast<uint32_t>(&s_desc[ring][0]);
+        const uint32_t last = reinterpret_cast<uint32_t>(
+            &s_desc[ring][s_geo.desc_per_ring - 1]);
+        if (addr >= first && addr <= last) {
+            return ring;
+        }
+    }
+    return -1;
+}
+
+/* What the GDMA is doing: the descriptor it is on, that descriptor's ring,
+ * and whether it is advancing. One descriptor lasts about 0.2 ms, so a
+ * running channel is always on another one 1 ms later. */
+struct DmaProbe {
+    uint32_t addr;
+    int ring;
+    bool moving;
+};
+
+static DmaProbe probe_dma()
+{
+    const uint32_t before = GDMA.channel[s_gdma_chan_id].out.dscr;
+    esp_rom_delay_us(1000);
+    const uint32_t after = GDMA.channel[s_gdma_chan_id].out.dscr;
+    return DmaProbe{after, ring_of_desc(after), after != before};
+}
+
+/* Flip with the stream stopped (down, held, or not started): nothing reads
+ * the rings, so the new frame is current at once. When the stream is down
+ * and a restart is due, restart it on that frame. */
+static void flip_while_stopped(uint8_t back)
+{
+    s_desc[back][s_geo.desc_per_ring - 1].next = &s_desc[back][0];
+    s_front = back;
+    if (s_transport_down && !s_output_held &&
+        esp_timer_get_time() >= s_next_restart_us) {
+        transport_try_restart();
+    }
+}
+
 static void flip_locked(uint8_t back)
 {
+    if (!s_transport_active) {
+        flip_while_stopped(back);
+        return;
+    }
+
     const uint8_t front = s_front;
 
-    /* Drain a stale give before arming. With abort-on-timeout below a
-     * stale give should be impossible; the library's softer recovery
-     * path (resolve ring from hardware instead of aborting) makes this
-     * drain mandatory, so establish the pattern here. */
+    /* Drain a give left over from a flip that finished late (see below). */
     xSemaphoreTake(s_flip_done, 0);
 
     /* Back ring must self-loop before we route traffic into it. */
@@ -1469,21 +1580,85 @@ static void flip_locked(uint8_t back)
     __atomic_store_n(&s_desc[front][last].next,
                      &s_desc[back][0], __ATOMIC_RELEASE);
 
-    /* Worst case: retarget lands just after the boundary -> ~2 uploads.
-     * A timeout here means the EOF never arrived (or arrived >100 ms
-     * late) AFTER the retarget was already published: hardware may or
-     * may not have switched rings, so s_front can no longer be trusted.
-     * In this test build, fail loud. The library port should instead
-     * resolve ground truth via gdma_get_group_channel_id() + the GDMA
-     * current-descriptor register (is it inside ring A's or ring B's
-     * descriptor range?). */
-    if (xSemaphoreTake(s_flip_done, pdMS_TO_TICKS(100)) != pdTRUE) {
-        ESP_LOGE(TAG, "FATAL flip timeout: ring ownership unknown "
-                      "(EOF lost or DMA halted)");
-        abort();
+    /* Worst case: retarget lands just after the boundary -> ~2 uploads. */
+    const int64_t start_us = esp_timer_get_time();
+    if (xSemaphoreTake(s_flip_done, pdMS_TO_TICKS(FLIP_TIMEOUT_MS)) == pdTRUE) {
+        s_front = back;
+        return;
     }
 
+    /* No EOF in time: the retarget is published, so the hardware may or may
+     * not have switched rings. Ask the GDMA which descriptor it is on rather
+     * than trusting the interrupt, and give a late flip FLIP_GRACE_MS more. */
+    const int64_t deadline_us =
+        start_us + static_cast<int64_t>(FLIP_TIMEOUT_MS + FLIP_GRACE_MS) * 1000;
+    DmaProbe first = {};
+    DmaProbe probe = {};
+    bool probed = false;
+    do {
+        probe = probe_dma();
+        if (!probed) {
+            first = probe;
+            probed = true;
+        }
+        if (probe.moving && probe.ring == back) {
+            /* The switch happened; only its EOF interrupt is late. A give
+             * that still arrives is drained at the next flip. */
+            __atomic_store_n(&s_flip_pending, false, __ATOMIC_RELAXED);
+            ESP_LOGW(TAG, "flip: EOF interrupt held off %lld ms; the DMA was "
+                          "already on the new frame",
+                     static_cast<long long>(
+                         (esp_timer_get_time() - start_us) / 1000));
+            s_front = back;
+            return;
+        }
+        if (xSemaphoreTake(s_flip_done, pdMS_TO_TICKS(10)) == pdTRUE) {
+            ESP_LOGW(TAG, "flip: finished %lld ms late; at %u ms the DMA was "
+                          "%s on ring %d",
+                     static_cast<long long>(
+                         (esp_timer_get_time() - start_us) / 1000),
+                     static_cast<unsigned>(FLIP_TIMEOUT_MS),
+                     first.moving ? "running" : "stopped", first.ring);
+            s_front = back;
+            return;
+        }
+    } while (esp_timer_get_time() < deadline_us);
+
+    /* Stalled (typically a flash write): stop and blank the stream, make the
+     * back ring, which holds the new frame, the front, and restart on it now.
+     * If the flash is still busy, the stream stays down and later presents
+     * retry. */
+    ESP_LOGW(TAG, "flip: no EOF for %lld ms, DMA %s at 0x%08lx (ring %d); "
+                  "stopping the panel stream until it can run",
+             static_cast<long long>((esp_timer_get_time() - start_us) / 1000),
+             probe.moving ? "running" : "stopped",
+             static_cast<unsigned long>(probe.addr), probe.ring);
+    transport_go_down();
     s_front = back;
+    transport_try_restart();
+}
+
+/* Public: hold or release the panel stream (hub75_icnd2153.h). */
+extern "C" void hub75_icnd2153_hold(bool hold)
+{
+    if (s_present_mutex == nullptr) {
+        return; /* driver not initialized */
+    }
+    xSemaphoreTake(s_present_mutex, portMAX_DELAY);
+    if (hold && !s_output_held) {
+        s_output_held = true;
+        if (s_transport_active) {
+            transport_go_down();
+        }
+        ESP_LOGI(TAG, "panel stream held");
+    } else if (!hold && s_output_held) {
+        s_output_held = false;
+        ESP_LOGI(TAG, "panel stream released");
+        if (s_transport_down) {
+            transport_try_restart();
+        }
+    }
+    xSemaphoreGive(s_present_mutex);
 }
 
 /*
@@ -1520,6 +1695,11 @@ static void present()
     }
 
     if (changed == 0) {
+        /* With the stream down, presents are what retry the restart: flip
+         * anyway, to the back ring, which already holds the canvas. */
+        if (s_transport_down) {
+            flip_while_stopped(back);
+        }
         xSemaphoreGive(s_present_mutex);
         return;
     }
@@ -1900,6 +2080,8 @@ static void release_backend_resources()
     s_present_sync_bytes = 0;
     s_present_work_us = 0;
     s_transport_active = false;
+    s_transport_down = false;
+    s_output_held = false;
 
     __atomic_store_n(&s_eof_count, 0U, __ATOMIC_RELAXED);
     __atomic_store_n(&s_flip_count, 0U, __ATOMIC_RELAXED);
@@ -2057,6 +2239,8 @@ bool hub75::Icnd2153Dma::init()
 
     s_front = 0;
     s_transport_active = false;
+    s_transport_down = false;
+    s_output_held = false;
 
     __atomic_store_n(&s_eof_count, 0U, __ATOMIC_RELAXED);
     __atomic_store_n(&s_flip_count, 0U, __ATOMIC_RELAXED);
@@ -2147,6 +2331,7 @@ void hub75::Icnd2153Dma::stop_transfer()
     if (s_transport_active) {
         transport_stop();
     }
+    s_transport_down = false; /* stopped on purpose: nothing to restart */
 
     transfer_running_ = false;
 }

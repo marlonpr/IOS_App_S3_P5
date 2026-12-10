@@ -18,6 +18,7 @@
 #include "esp_system.h"
 
 #include "clock_ota_core.h"
+#include "hub75_icnd2153.h"
 
 namespace {
 
@@ -186,7 +187,7 @@ esp_err_t firmware_http_event_handler(esp_http_client_event_t *event)
     return ESP_OK;
 }
 
-bool perform_firmware_ota(const char *url, const char *expected_version)
+bool write_firmware_from_url(const char *url, const char *expected_version)
 {
     esp_http_client_config_t http_config = {};
     http_config.url = url;
@@ -295,6 +296,19 @@ bool perform_firmware_ota(const char *url, const char *expected_version)
 
     ESP_LOGI(TAG, "OTA firmware update completed successfully");
     return true;
+}
+
+bool perform_firmware_ota(const char *url, const char *expected_version)
+{
+    /* Flash writes block the panel DMA's PSRAM reads: keep the panel blank
+     * for the update instead of letting it stall and restart over and over.
+     * On success the board reboots, so the hold is only released on failure. */
+    hub75_icnd2153_hold(true);
+    const bool succeeded = write_firmware_from_url(url, expected_version);
+    if (!succeeded) {
+        hub75_icnd2153_hold(false);
+    }
+    return succeeded;
 }
 
 void finish_ota_task(bool update_succeeded)
