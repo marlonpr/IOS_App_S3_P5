@@ -26,7 +26,9 @@ static esp_err_t configure_button_pin(gpio_num_t pin, const char *name)
     gpio_config_t io_conf = {};
     io_conf.pin_bit_mask = 1ULL << pin;
     io_conf.mode = GPIO_MODE_INPUT;
-    io_conf.pull_up_en = GPIO_PULLUP_DISABLE;
+    // Internal pull-up too, alongside the external one: the input still
+    // idles high if an external resistor is missing.
+    io_conf.pull_up_en = GPIO_PULLUP_ENABLE;
     io_conf.pull_down_en = GPIO_PULLDOWN_DISABLE;
     io_conf.intr_type = GPIO_INTR_NEGEDGE;
 
@@ -41,7 +43,7 @@ static esp_err_t configure_button_pin(gpio_num_t pin, const char *name)
     }
 
     ESP_LOGI(TAG,
-             "%s GPIO%d configured active-low input with external pull-up",
+             "%s GPIO%d configured active-low input with internal + external pull-up",
              name,
              pin);
     return ESP_OK;
@@ -153,7 +155,7 @@ esp_err_t clock_buttons_init(gpio_num_t menu_pin,
     }
 
     ESP_LOGI(TAG,
-             "Buttons initialized active-low with external pull-ups: MENU=%d UP=%d DOWN=%d",
+             "Buttons initialized active-low with internal + external pull-ups: MENU=%d UP=%d DOWN=%d",
              s_pin_menu,
              s_pin_up,
              s_pin_down);
