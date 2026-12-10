@@ -5,6 +5,7 @@
 #include "nvs.h"
 
 #include "clock_network.h"
+#include "clock_board.h"
 
 static const char *TAG = "CLOCK_SETTINGS";
 
@@ -337,6 +338,12 @@ esp_err_t clock_settings_save_network_mode(uint8_t network_mode)
         ESP_LOGE(TAG, "Rejecting invalid network mode %u", network_mode);
         return ESP_ERR_INVALID_ARG;
     }
+    if (network_mode == CLOCK_NETWORK_MODE_ETHERNET &&
+        !clock_board_has_ethernet()) {
+        ESP_LOGE(TAG, "Rejecting network mode %u: this board has no W5500",
+                 network_mode);
+        return ESP_ERR_INVALID_ARG;
+    }
 
     const esp_err_t result =
         save_u8_value(NVS_KEY_NETWORK_MODE, network_mode);
@@ -366,6 +373,15 @@ uint8_t clock_settings_load_network_mode(void)
         ESP_LOGW(TAG,
                  "Network mode not found, using default network mode=%u",
                  kDefaultMode);
+        return kDefaultMode;
+    }
+
+    if (value == CLOCK_NETWORK_MODE_ETHERNET && !clock_board_has_ethernet()) {
+        // Left in NVS: a build for the ETH board will use it again.
+        ESP_LOGW(TAG,
+                 "Saved network mode %u is Ethernet, but this board has no "
+                 "W5500; using Wi-Fi",
+                 value);
         return kDefaultMode;
     }
 

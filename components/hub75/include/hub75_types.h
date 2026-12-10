@@ -65,6 +65,11 @@ enum class Hub75ScanWiring {
   SCAN_1_8_40PX_HIGH,  // 1/8 scan, 40-pixel high panels
   SCAN_1_8_64PX_HIGH,  // 1/8 scan, 64-pixel high panels
 
+  // ICND2153 S-PWM panels: Icnd2153Dma backend, CONFIG_HUB75_ICND2153 (ICND2153.md)
+  ICND2153_HX6158H_1_20,       // P3 80x40, 1/20 scan, HX6158H row driver
+  ICND2153_HX6158H_1_16,       // 64x32, 1/16 scan, HX6158H row driver (not hardware-tested)
+  ICND2153_ICND2018_P5_64X32,  // P5 64x32, 1/16 scan, ICND2018 row switches (hub75_icnd2153_map.h)
+
   // Deprecated aliases (kept for backwards compatibility)
   FOUR_SCAN_16PX_HIGH [[deprecated("Use SCAN_1_4_16PX_HIGH")]] = SCAN_1_4_16PX_HIGH,
   FOUR_SCAN_32PX_HIGH [[deprecated("Use SCAN_1_8_32PX_HIGH")]] = SCAN_1_8_32PX_HIGH,
@@ -83,7 +88,8 @@ enum class Hub75ShiftDriver {
   ICN2038S,  // Alias for FM6126A
   FM6124,    // FM6124 family
   MBI5124,   // MBI5124 (requires positive clock edge)
-  DP3246     // DP3246 (special timing requirements)
+  DP3246,    // DP3246 (special timing requirements)
+  ICND2153   // ICND2153 S-PWM: Icnd2153Dma backend, CONFIG_HUB75_ICND2153
 };
 
 /**

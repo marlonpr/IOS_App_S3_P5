@@ -16,6 +16,9 @@
 // Include platform-specific DMA implementation
 #ifdef CONFIG_IDF_TARGET_ESP32S3
 #include "../platforms/gdma/gdma_dma.h"
+#ifdef CONFIG_HUB75_ICND2153
+#include "../platforms/icnd2153/icnd2153_dma.h"
+#endif
 #elif defined(CONFIG_IDF_TARGET_ESP32) || defined(CONFIG_IDF_TARGET_ESP32S2)
 #include "../platforms/i2s/i2s_dma.h"
 #elif defined(CONFIG_IDF_TARGET_ESP32P4) || defined(CONFIG_IDF_TARGET_ESP32C6)
@@ -87,10 +90,24 @@ bool Hub75Driver::begin() {
     return false;
   }
 
-  // Create platform-specific DMA implementation
-  dma_ = new PlatformDMAImpl(config_);
+  // Create platform-specific DMA implementation. ICND2153 S-PWM panels have
+  // their own encoder and transport, built when CONFIG_HUB75_ICND2153 is on.
+  if (config_.shift_driver == Hub75ShiftDriver::ICND2153) {
+#ifdef CONFIG_HUB75_ICND2153
+    ESP_LOGI(TAG, "Selecting ICND2153 DMA backend");
+    dma_ = new Icnd2153Dma(config_);
+#else
+    ESP_LOGE(TAG, "ICND2153 panel configured but the backend is not built: "
+                  "enable CONFIG_HUB75_ICND2153 (ESP32-S3 with PSRAM)");
+    return false;
+#endif
+  } else {
+    dma_ = new PlatformDMAImpl(config_);
+  }
   if (!dma_ || !dma_->init()) {
     ESP_LOGE(TAG, "Failed to initialize DMA engine");
+    delete dma_;  // end() only frees a running backend
+    dma_ = nullptr;
     return false;
   }
 

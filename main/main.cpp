@@ -7,6 +7,7 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "esp_netif_ip_addr.h"
+#include "sdkconfig.h"
 
 #include "ds3231.h"
 #include "led_panel.h"
@@ -34,7 +35,12 @@
 #define DS18B20_GPIO GPIO_NUM_39
 #define PIN_MENU GPIO_NUM_40
 #define PIN_UP   GPIO_NUM_41
+#if defined(CONFIG_LED_PANEL_BOARD_ETH_PSRAM)
+/* Rewired ETH board: GPIO42 drives HUB75 G2, DOWN is on GPIO0 (BOOT pin). */
+#define PIN_DOWN GPIO_NUM_0
+#else
 #define PIN_DOWN GPIO_NUM_42
+#endif
 
 #define BUTTON_HOLD_MS     1000
 #define NETWORK_MODE_HOLD_MS 10000
@@ -952,6 +958,12 @@ static void apply_network_mode_switch(void)
     portENTER_CRITICAL(&g_data_mux);
     g_saved_network_mode = new_mode;
     portEXIT_CRITICAL(&g_data_mux);
+
+    if (new_mode == current_mode) {
+        // Wi-Fi is the only network mode on this board: nothing to apply.
+        show_temp_message(clock_network_mode_panel_label(new_mode), 1800);
+        return;
+    }
 
     show_temp_message_sequence(clock_network_mode_panel_label(new_mode),
                                1800,

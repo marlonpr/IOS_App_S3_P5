@@ -1,4 +1,5 @@
 #include "clock_sd_card.h"
+#include "clock_board.h"
 
 #include "driver/gpio.h"
 #include "driver/sdspi_host.h"
@@ -20,6 +21,12 @@ static sdmmc_card_t *s_sd_card = nullptr;
 
 esp_err_t clock_sd_card_init()
 {
+    if (!clock_board_has_sd_card()) {
+        ESP_LOGW(TAG, "No SD card on this board: GPIO %d-%d drive the HUB75 panel",
+                 4, 7);
+        return ESP_ERR_NOT_SUPPORTED;
+    }
+
     if (s_sd_card_mounted) {
         ESP_LOGI(TAG, "SD card is already mounted");
         return ESP_OK;

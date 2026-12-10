@@ -207,6 +207,167 @@ class Hub75Driver {
    * @return true if refresh loop is active
    */
   bool is_running() const;
+  
+  
+  
+  
+  
+  
+  // ============================================================================
+  // Backward-compatible drawing API
+  // ============================================================================
+  //
+  // These aliases allow older applications to retain their existing drawing
+  // function names while using any PlatformDma backend, including ICND2153.
+  //
+  // The aliases intentionally forward into the normal Hub75Driver API.
+  // No backend-specific drawing code belongs here.
+
+  inline void drawPixel(int16_t x,
+                        int16_t y,
+                        uint8_t r,
+                        uint8_t g,
+                        uint8_t b)
+  {
+      if (x < 0 || y < 0) {
+          return;
+      }
+
+      if (x >= static_cast<int16_t>(get_width()) ||
+          y >= static_cast<int16_t>(get_height())) {
+          return;
+      }
+
+      set_pixel(static_cast<uint16_t>(x),
+                static_cast<uint16_t>(y),
+                r,
+                g,
+                b);
+  }
+
+  inline void fillRect(int16_t x,
+                       int16_t y,
+                       int16_t w,
+                       int16_t h,
+                       uint8_t r,
+                       uint8_t g,
+                       uint8_t b)
+  {
+      if (w <= 0 || h <= 0) {
+          return;
+      }
+
+      int32_t x0 = x;
+      int32_t y0 = y;
+      int32_t x1 = x0 + w;
+      int32_t y1 = y0 + h;
+
+      const int32_t display_width =
+          static_cast<int32_t>(get_width());
+
+      const int32_t display_height =
+          static_cast<int32_t>(get_height());
+
+      if (x1 <= 0 ||
+          y1 <= 0 ||
+          x0 >= display_width ||
+          y0 >= display_height) {
+          return;
+      }
+
+      if (x0 < 0) {
+          x0 = 0;
+      }
+
+      if (y0 < 0) {
+          y0 = 0;
+      }
+
+      if (x1 > display_width) {
+          x1 = display_width;
+      }
+
+      if (y1 > display_height) {
+          y1 = display_height;
+      }
+
+      fill(static_cast<uint16_t>(x0),
+           static_cast<uint16_t>(y0),
+           static_cast<uint16_t>(x1 - x0),
+           static_cast<uint16_t>(y1 - y0),
+           r,
+           g,
+           b);
+  }
+
+  inline void fillScreen(uint8_t r,
+                         uint8_t g,
+                         uint8_t b)
+  {
+      fill(0,
+           0,
+           get_width(),
+           get_height(),
+           r,
+           g,
+           b);
+  }
+
+  inline void drawFastHLine(int16_t x,
+                            int16_t y,
+                            int16_t w,
+                            uint8_t r,
+                            uint8_t g,
+                            uint8_t b)
+  {
+      fillRect(x, y, w, 1, r, g, b);
+  }
+
+  inline void drawFastVLine(int16_t x,
+                            int16_t y,
+                            int16_t h,
+                            uint8_t r,
+                            uint8_t g,
+                            uint8_t b)
+  {
+      fillRect(x, y, 1, h, r, g, b);
+  }
+
+  inline void clearScreen()
+  {
+      clear();
+  }
+
+  inline void show()
+  {
+      flip_buffer();
+  }
+
+  inline void swapBuffers()
+  {
+      flip_buffer();
+  }
+
+  inline uint16_t width()
+  {
+      return get_width();
+  }
+
+  inline uint16_t height()
+  {
+      return get_height();
+  }
+
+  inline void setBrightness(uint8_t brightness)
+  {
+      set_brightness(brightness);
+  }  
+  
+  
+  
+  
+  
+  
 
  private:
   Hub75Config config_;
@@ -214,6 +375,8 @@ class Hub75Driver {
 
   // Platform-specific DMA engine
   hub75::PlatformDma *dma_;
+  
+  using Hub75 = Hub75Driver;
 };
 
 #endif  // __cplusplus

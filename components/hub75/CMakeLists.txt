@@ -12,6 +12,10 @@ set(HUB75_REQUIRES
 if(IDF_TARGET STREQUAL "esp32p4" OR IDF_TARGET STREQUAL "esp32c6")
     list(APPEND HUB75_REQUIRES esp_mm)
 endif()
+# ESP32-S3 ICND2153 backend: esp_cache_msync() for its PSRAM rings (ESP-IDF 5.x+)
+if(IDF_TARGET STREQUAL "esp32s3" AND IDF_VERSION_MAJOR GREATER_EQUAL 5)
+    list(APPEND HUB75_REQUIRES esp_mm)
+endif()
 # ESP-IDF 6.0+ split drivers into separate components
 if(IDF_VERSION_MAJOR GREATER_EQUAL 6)
     list(REMOVE_ITEM HUB75_REQUIRES driver) # Remove old "driver" component
@@ -52,6 +56,12 @@ elseif(CONFIG_IDF_TARGET_ESP32S3)
     target_sources(${COMPONENT_LIB} PRIVATE
         "src/platforms/gdma/gdma_dma.cpp"
     )
+    # ICND2153 S-PWM panels (P3 80x40, P5 64x32): see ICND2153.md
+    if(CONFIG_HUB75_ICND2153)
+        target_sources(${COMPONENT_LIB} PRIVATE
+            "src/platforms/icnd2153/icnd2153_dma.cpp"
+        )
+    endif()
 elseif(CONFIG_IDF_TARGET_ESP32P4 OR CONFIG_IDF_TARGET_ESP32C6)
     # PARLIO peripheral (ESP32-P4 has clock gating, ESP32-C6 does not)
     target_sources(${COMPONENT_LIB} PRIVATE

@@ -1,16 +1,23 @@
 #include "clock_network.h"
+#include "clock_board.h"
 
 #include <stdio.h>
 #include <string.h>
 
 bool clock_network_mode_is_valid(uint8_t mode)
 {
-    return mode == CLOCK_NETWORK_MODE_ETHERNET ||
-           mode == CLOCK_NETWORK_MODE_WIFI;
+    if (mode == CLOCK_NETWORK_MODE_ETHERNET) {
+        return clock_board_has_ethernet();
+    }
+    return mode == CLOCK_NETWORK_MODE_WIFI;
 }
 
 clock_network_mode_t clock_network_next_mode(clock_network_mode_t mode)
 {
+    if (!clock_board_has_ethernet()) {
+        return CLOCK_NETWORK_MODE_WIFI;  // the only mode on this board
+    }
+
     switch (mode) {
         case CLOCK_NETWORK_MODE_ETHERNET:
             return CLOCK_NETWORK_MODE_WIFI;

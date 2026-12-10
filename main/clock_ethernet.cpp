@@ -1,4 +1,5 @@
 #include "clock_ethernet.h"
+#include "clock_board.h"
 
 #include <string.h>
 #include <errno.h>
@@ -585,6 +586,12 @@ static void tcp_server_task(void *pvParameters)
 
 static esp_err_t clock_ethernet_init_common(bool use_static_ip)
 {
+    if (!clock_board_has_ethernet()) {
+        ESP_LOGE(TAG, "No W5500 on this board: GPIO %d-%d drive the HUB75 panel",
+                 9, 14);
+        return ESP_ERR_NOT_SUPPORTED;
+    }
+
     if (s_initialized) {
         if (s_use_static_ip != use_static_ip) {
             ESP_LOGE(TAG, "Cannot change Ethernet IP mode without reinitializing");

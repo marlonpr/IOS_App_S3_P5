@@ -37,3 +37,28 @@ mode, each of the three normal screens gets its own mode interval.
 The controller uploads exactly five PNG images in filename order. The firmware
 also accepts existing four-frame sequences, so a saved sequence keeps working
 after the firmware update until it is replaced by a new upload.
+
+## Clock hardware (board and panel)
+
+`idf.py menuconfig -> Clock hardware` selects the board and the panel.
+
+| Board option | R1, G1, B1, R2, G2 | PSRAM | Panels |
+|---|---|---|---|
+| Waveshare ESP32-S3-ETH, original HUB75 wiring | GPIO 33, 34, 35, 36, 37 | off | FM6126A |
+| Waveshare ESP32-S3-ETH, HUB75 rewired for PSRAM | GPIO 44, 43, 3, 46, 42 | octal | FM6126A, ICND2153 P5 / P3 |
+| ESP32-S3 DevKitC-1 (Wi-Fi only, no SD card) | GPIO 4, 5, 6, 7, 15 | as fitted | FM6126A, ICND2153 with PSRAM |
+
+On both ETH options B2, A, B, C, LAT, OE and CLK are GPIO 38, 1, 2, 15, 16, 21 and 47.
+
+The ICND2153 panels need PSRAM, and the ETH board's ESP32-S3R8 uses GPIO 33-37 for its octal PSRAM, so they need the rewired board:
+
+- Move the five HUB75 wires, and remove the old ones from header GPIO 33-37: those pins are the PSRAM bus.
+- Move the DOWN button from GPIO42 to GPIO0 with its pull-up (the button inputs have the internal pull-up off). BOOT then also works as DOWN, and holding DOWN while the board powers up or resets starts download mode instead of the clock.
+- Set the console to USB Serial/JTAG (Component config > ESP-STDIO). GPIO 43/44 are UART0; logs and flashing go through the USB-C port.
+
+`sdkconfig.defaults.eth_icnd2153` holds that build's settings. It builds next to the FM6126A one:
+
+```
+idf.py -B build_eth_icnd -D SDKCONFIG=build_eth_icnd/sdkconfig -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.eth_icnd2153" build
+idf.py -B build_eth_icnd -p PORT flash monitor
+```

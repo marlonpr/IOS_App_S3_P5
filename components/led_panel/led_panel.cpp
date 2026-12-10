@@ -1,4 +1,18 @@
 #include <string.h>
+#include "sdkconfig.h" /* CONFIG_LED_PANEL_* (Kconfig.projbuild) */
+
+/* Board checks for the "Clock hardware" menu (Kconfig.projbuild). */
+#if defined(CONFIG_LED_PANEL_BOARD_ETH) && \
+    (defined(CONFIG_SPIRAM) || defined(CONFIG_ESPTOOLPY_OCT_FLASH))
+#error "Waveshare ESP32-S3-ETH, original wiring: R1-G2 are on GPIO 33-37, which the ESP32-S3R8's octal PSRAM uses (quad mode doesn't run that chip). Turn PSRAM off (FM6126A panel), or rewire and select the board \"HUB75 rewired for PSRAM\"."
+#endif
+#if defined(CONFIG_LED_PANEL_BOARD_ETH_PSRAM) && defined(CONFIG_ESP_CONSOLE_UART)
+#error "Waveshare ESP32-S3-ETH, rewired: R1/G1 are on GPIO 44/43 (UART0). Set Component config > ESP-STDIO > Channel for console output to USB Serial/JTAG Controller."
+#endif
+#if defined(CONFIG_LED_PANEL_BOARD_ETH_PSRAM) && defined(CONFIG_SPIRAM) && \
+    !defined(CONFIG_SPIRAM_MODE_OCT)
+#error "Waveshare ESP32-S3-ETH: the ESP32-S3R8 has octal PSRAM. Set Component config > ESP PSRAM > SPI RAM config > Mode to Octal Mode PSRAM."
+#endif
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
@@ -16,13 +30,29 @@ Hub75Config make_config()
 {
     Hub75Config config{};
 
+    // Panel type: "LED panel" menu in menuconfig (Kconfig.projbuild).
+#if defined(CONFIG_LED_PANEL_ICND2153_P5_64X32)
+    // P5 64x32: ICND2153 column drivers + ICND2018 row switches.
     config.panel_width  = 64;
-    config.panel_height = 32;	
-
-    config.scan_wiring = Hub75ScanWiring::SCAN_1_8_32PX_FULL;
+    config.panel_height = 32;
+    config.scan_wiring  = Hub75ScanWiring::ICND2153_ICND2018_P5_64X32;
+    config.shift_driver = Hub75ShiftDriver::ICND2153;
+#elif defined(CONFIG_LED_PANEL_ICND2153_P3_80X40)
+    // P3 80x40: ICND2153 column drivers + HX6158H row driver. The clock
+    // layout is 64x32, so it uses the top-left 64x32 of this panel.
+    config.panel_width  = 80;
+    config.panel_height = 40;
+    config.scan_wiring  = Hub75ScanWiring::ICND2153_HX6158H_1_20;
+    config.shift_driver = Hub75ShiftDriver::ICND2153;
+#else
+    // 64x32 FM6126A panel, 1/8 scan.
+    config.panel_width  = 64;
+    config.panel_height = 32;
+    config.scan_wiring  = Hub75ScanWiring::SCAN_1_8_32PX_FULL;
     config.shift_driver = Hub75ShiftDriver::FM6126A;
+#endif
 	
-    config.double_buffer = true;	
+    config.double_buffer = true;   // required by the ICND2153 backend
 	
 	// N×M grid — virtual display
 	config.layout_rows  = 1;
@@ -33,53 +63,78 @@ Hub75Config make_config()
 	config.min_refresh_rate = 200;
 
 
-	// Upper RGB
-	config.pins.r1 = 33;
-	config.pins.g1 = 34;
-	config.pins.b1 = 35;
-	
-	// Lower RGB
-	config.pins.r2 = 36;
-	config.pins.g2 = 37;
-	config.pins.b2 = 38;
-	
-	// Address
-	config.pins.a = 1;
-	config.pins.b = 2;
-	config.pins.c = 15;
-	config.pins.d = -1;
-	config.pins.e = -1;
-	
-	// Control
-	config.pins.lat = 16;
-	config.pins.oe  = 21;
-	config.pins.clk = 47;
-	
-	/*
-		//============================ HUB75 DevKitC-1 ================================
-		// Upper RGB
-		config.pins.r1 = 4;
-		config.pins.g1 = 5;
-		config.pins.b1 = 6;
-		
-		// Lower RGB
-		config.pins.r2 = 7;
-		config.pins.g2 = 15;
-		config.pins.b2 = 16;
-		
-		// Address
-		config.pins.a = 11;
-		config.pins.b = 12;
-		config.pins.c = 13;
-		config.pins.d = -1;
-		config.pins.e = -1;
-		
-		// Control
-		config.pins.lat = 9;
-		config.pins.oe  = 10;
-		config.pins.clk = 8;
-	*/
-		//============================ HUB75 ETH Development Board ================================
+    // Board: "Clock hardware" menu in menuconfig (Kconfig.projbuild).
+#if defined(CONFIG_LED_PANEL_BOARD_DEVKITC)
+    // ESP32-S3 DevKitC-1. GPIO 4-7 and 9-13 are the SD card and W5500 pins
+    // of the ETH board, so this build has neither (clock_board.h).
+    // Upper RGB
+    config.pins.r1 = 4;
+    config.pins.g1 = 5;
+    config.pins.b1 = 6;
+
+    // Lower RGB
+    config.pins.r2 = 7;
+    config.pins.g2 = 15;
+    config.pins.b2 = 16;
+
+    // Address
+    config.pins.a = 11;
+    config.pins.b = 12;
+    config.pins.c = 13;
+
+    // Control
+    config.pins.lat = 9;
+    config.pins.oe  = 10;
+    config.pins.clk = 8;
+#elif defined(CONFIG_LED_PANEL_BOARD_ETH_PSRAM)
+    // Waveshare ESP32-S3-ETH with R1-G2 moved off GPIO 33-37 (the octal
+    // PSRAM bus). GPIO 44/43 are UART0, so the console is on USB Serial/JTAG.
+    // G2 takes GPIO42 from the DOWN button, which moves to GPIO0, the BOOT
+    // button pin (main.cpp). GPIO3 and GPIO46 are strapping pins that the
+    // backend drives only after boot.
+    // Upper RGB
+    config.pins.r1 = 44;
+    config.pins.g1 = 43;
+    config.pins.b1 = 3;
+
+    // Lower RGB
+    config.pins.r2 = 46;
+    config.pins.g2 = 42;
+    config.pins.b2 = 38;
+
+    // Address
+    config.pins.a = 1;
+    config.pins.b = 2;
+    config.pins.c = 15;
+
+    // Control
+    config.pins.lat = 16;
+    config.pins.oe  = 21;
+    config.pins.clk = 47;
+#else
+    // Waveshare ESP32-S3-ETH, original wiring (PSRAM off).
+    // Upper RGB
+    config.pins.r1 = 33;
+    config.pins.g1 = 34;
+    config.pins.b1 = 35;
+
+    // Lower RGB
+    config.pins.r2 = 36;
+    config.pins.g2 = 37;
+    config.pins.b2 = 38;
+
+    // Address
+    config.pins.a = 1;
+    config.pins.b = 2;
+    config.pins.c = 15;
+
+    // Control
+    config.pins.lat = 16;
+    config.pins.oe  = 21;
+    config.pins.clk = 47;
+#endif
+    config.pins.d = -1;
+    config.pins.e = -1;
 
     return config;
 }

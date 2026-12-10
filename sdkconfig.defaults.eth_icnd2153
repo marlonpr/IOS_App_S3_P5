@@ -1,0 +1,19 @@
+# Waveshare ESP32-S3-ETH (ESP32-S3R8) with the HUB75 rewired for PSRAM,
+# P5 64x32 ICND2153 + ICND2018 panel. Layered on sdkconfig.defaults in its
+# own build directory, so the FM6126A build stays as it is:
+#
+#   idf.py -B build_eth_icnd -D SDKCONFIG=build_eth_icnd/sdkconfig -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.eth_icnd2153" build
+#
+# Defaults only fill a new sdkconfig: they don't change an existing one.
+
+# Octal PSRAM, 80 MHz: the settings of the S3_P5 DevKitC-1 build
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_OCT=y
+CONFIG_SPIRAM_SPEED_80M=y
+
+# GPIO 43/44 (UART0) carry G1/R1: console on the USB-C port
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+
+CONFIG_HUB75_ICND2153=y
+CONFIG_LED_PANEL_BOARD_ETH_PSRAM=y
+CONFIG_LED_PANEL_ICND2153_P5_64X32=y

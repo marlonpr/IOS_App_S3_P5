@@ -724,6 +724,26 @@ menu "HUB75 RGB LED Matrix Driver"
                 Recommended for best performance. Uses ~2-4 KB of IRAM.
                 Disable only if IRAM space is critically constrained.
 
+        config HUB75_ICND2153
+            bool "ICND2153 S-PWM panel backend"
+            depends on IDF_TARGET_ESP32S3 && SPIRAM
+            default y
+            help
+                Builds the Icnd2153Dma backend for panels with ICND2153 column
+                drivers. A panel uses it when its Hub75Config sets
+                shift_driver = Hub75ShiftDriver::ICND2153 and one of these
+                scan wirings:
+
+                  ICND2153_HX6158H_1_20       P3 80x40, HX6158H row driver
+                  ICND2153_ICND2018_P5_64X32  P5 64x32, ICND2018 row switches
+                  ICND2153_HX6158H_1_16       64x32, HX6158H row driver
+                                              (not tested on hardware)
+
+                Needs ESP-IDF 5.1 or later and PSRAM: its two frame rings take
+                about 240-280 KB each. It also adds about 60 KB of static
+                internal RAM, so turn it off in projects that drive no
+                ICND2153 panel. See ICND2153.md in this component.
+
     endmenu
 
     # ========================================

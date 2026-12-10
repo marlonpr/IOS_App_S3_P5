@@ -1,0 +1,72 @@
+menu "Clock hardware"
+
+    choice LED_PANEL_BOARD
+        prompt "Board"
+        default LED_PANEL_BOARD_ETH
+        help
+            The board the clock runs on. It sets the HUB75 pins in
+            make_config() and which on-board peripherals the firmware uses.
+
+        config LED_PANEL_BOARD_ETH
+            bool "Waveshare ESP32-S3-ETH, original HUB75 wiring (no PSRAM)"
+            help
+                HUB75 on GPIO 33-38, 1, 2, 15, 16, 21 and 47, W5500 on GPIO
+                9-14, SD card on GPIO 4-7. R1 to G2 use GPIO 33-37, which the
+                ESP32-S3R8's octal PSRAM uses (quad mode doesn't run that
+                chip), so this wiring needs PSRAM off: FM6126A panel only.
+                For the ICND2153 panels, rewire and select "HUB75 rewired
+                for PSRAM".
+
+        config LED_PANEL_BOARD_ETH_PSRAM
+            bool "Waveshare ESP32-S3-ETH, HUB75 rewired for PSRAM (ICND2153)"
+            help
+                The ETH board with R1 to G2 moved off GPIO 33-37, so the octal
+                PSRAM that the ICND2153 backend needs can run:
+                R1 GPIO44, G1 GPIO43, B1 GPIO3, R2 GPIO46, G2 GPIO42.
+                The DOWN button moves from GPIO42 to GPIO0, the BOOT button
+                pin, with its pull-up. B2, A, B, C, LAT, OE and CLK stay on
+                GPIO 38, 1, 2, 15, 16, 21 and 47. W5500 and SD card as on the
+                ETH board.
+
+                Remove the old wires from header GPIO 33-37: those pins are
+                the PSRAM bus. GPIO 43/44 are UART0, so set Component config >
+                ESP-STDIO > Channel for console output to USB Serial/JTAG
+                Controller (logs and flashing over the USB-C port). The BOOT
+                button also works as DOWN, and holding DOWN while the board
+                powers up or resets starts download mode instead of the clock.
+
+        config LED_PANEL_BOARD_DEVKITC
+            bool "ESP32-S3 DevKitC-1 (Wi-Fi only, no SD card)"
+            help
+                HUB75 on GPIO 4-13, 15 and 16: the pins of the ETH board's
+                W5500 and SD card. This build has no Ethernet (Wi-Fi is the
+                only network mode) and no SD card (logos come from the
+                compiled-in fallback).
+    endchoice
+
+    choice LED_PANEL_TYPE
+        prompt "Panel type"
+        default LED_PANEL_FM6126A_64X32
+        help
+            The panel make_config() sets up.
+
+            The ICND2153 panels need the ICND2153 backend of the hub75
+            component, which needs PSRAM. They are listed once PSRAM is
+            enabled (Component config > ESP PSRAM) and "ICND2153 S-PWM panel
+            backend" is on (Component config > HUB75 RGB LED Matrix Driver >
+            Features). On the Waveshare ESP32-S3-ETH they need the board
+            "HUB75 rewired for PSRAM".
+
+        config LED_PANEL_FM6126A_64X32
+            bool "64x32 FM6126A, 1/8 scan"
+
+        config LED_PANEL_ICND2153_P5_64X32
+            bool "P5 64x32, ICND2153 + ICND2018"
+            depends on HUB75_ICND2153
+
+        config LED_PANEL_ICND2153_P3_80X40
+            bool "P3 80x40, ICND2153 + HX6158H"
+            depends on HUB75_ICND2153
+    endchoice
+
+endmenu

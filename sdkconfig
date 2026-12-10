@@ -994,6 +994,19 @@ CONFIG_CLOCK_NETWORK_WIFI_TIMEOUT_MS=20000
 # end of Clock Network Configuration
 
 #
+# Clock hardware
+#
+# default:
+CONFIG_LED_PANEL_BOARD_ETH=y
+# default:
+# CONFIG_LED_PANEL_BOARD_ETH_PSRAM is not set
+# default:
+# CONFIG_LED_PANEL_BOARD_DEVKITC is not set
+# default:
+CONFIG_LED_PANEL_FM6126A_64X32=y
+# end of Clock hardware
+
+#
 # Compiler options
 #
 # default:

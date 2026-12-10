@@ -106,6 +106,11 @@ esp_err_t DriverInit::initialize(const Hub75Config &config) {
       ESP_LOGW(TAG, "MBI5124: Ensure clk_phase_inverted is set to true");
       return ESP_OK;
 
+    case Hub75ShiftDriver::ICND2153:
+      // Its registers are written by the Icnd2153Dma backend itself.
+      ESP_LOGI(TAG, "ICND2153 initialization handled by Icnd2153Dma");
+      return ESP_OK;
+
     case Hub75ShiftDriver::FM6124:
       ESP_LOGW(TAG, "FM6124 initialization not yet implemented");
       return ESP_ERR_NOT_SUPPORTED;
